@@ -18,6 +18,7 @@ class ImageFilterApp:
         # Процессор изображений
         self.processor = ImageProcessor()
         self.noisy_image = None
+        self.base_image = None  # Изображение после применения фильтра шумоподавления
 
         # Текущие параметры
         self.current_filter = tk.StringVar(value="uniform")
@@ -111,7 +112,7 @@ class ImageFilterApp:
                      command=lambda m=method: self.apply_sharpening_method(m)).pack(fill=tk.X, pady=2)
 
         tk.Label(control_frame, text="Сила эффекта:").pack()
-        tk.Scale(control_frame, from_=0.1, to=3.0, orient=tk.HORIZONTAL, variable=self.sharpness_strength,
+        tk.Scale(control_frame, from_=0.1, to=10.0, orient=tk.HORIZONTAL, variable=self.sharpness_strength,
                 resolution=0.1).pack(fill=tk.X, pady=5)
 
         # Разделитель
@@ -159,6 +160,7 @@ class ImageFilterApp:
                 self.processor.original_image = resized
                 self.processor.current_image = resized.copy()
                 self.noisy_image = resized.copy()
+                self.base_image = resized.copy()
                 self.update_preview()
             except Exception as e:
                 messagebox.showerror("Ошибка", f"Не удалось загрузить изображение:\n{str(e)}")
@@ -174,6 +176,7 @@ class ImageFilterApp:
                 self.processor.original_image = resized
                 self.processor.current_image = resized.copy()
                 self.noisy_image = resized.copy()
+                self.base_image = resized.copy()
                 self.update_preview()
             except Exception as e:
                 print(f"Не удалось загрузить изображение по умолчанию: {e}")
@@ -182,6 +185,7 @@ class ImageFilterApp:
         """Сброс изображения к исходному."""
         if self.processor.original_image is not None:
             self.noisy_image = self.processor.original_image.copy()
+            self.base_image = self.processor.original_image.copy()
             self.processor.current_image = self.processor.original_image.copy()
             self.update_preview()
 
@@ -202,8 +206,12 @@ class ImageFilterApp:
             messagebox.showwarning("Внимание", "Сначала загрузите изображение")
             return
 
+        # Используем noise_intensity для определения количества фигур (от 1 до 50)
+        intensity = self.noise_intensity.get() / 100
+        num_shapes = max(1, int(intensity * 50))
+
         self.noisy_image = self.processor.add_geometric_noise(
-            self.processor.original_image, num_shapes=10)
+            self.processor.original_image, num_shapes=num_shapes)
         self.update_preview()
 
     def update_preview(self):
@@ -229,17 +237,25 @@ class ImageFilterApp:
         else:
             result = self.noisy_image.copy()
 
+        # Сохраняем результат фильтра как базовое изображение
+        # Это позволяет избежать накопления ошибок при повторном применении резкости
+        self.base_image = result.copy()
         self.processor.current_image = result
         self.display_images(self.noisy_image, result)
 
     def apply_sharpening_method(self, method="standard"):
         """Применение фильтра повышения резкости выбранным методом."""
-        if self.processor.current_image is None:
+        if self.base_image is None:
             messagebox.showwarning("Внимание", "Сначала загрузите изображение")
             return
 
         strength = self.sharpness_strength.get()
-        result = self.processor.apply_sharpening(self.processor.current_image, strength, method=method)
+
+        # ВАЖНО: Применяем резкость к base_image (результату фильтра шумоподавления),
+        # а не к current_image. Это избегает накопления ошибок при повторном применении.
+        # Каждое нажатие на кнопку резкости применяет эффект к одному и тому же базовому изображению,
+        # а не к предыдущему результату резкости.
+        result = self.processor.apply_sharpening(self.base_image, strength, method=method)
         self.processor.current_image = result
         self.display_images(self.noisy_image, result)
 
@@ -249,14 +265,15 @@ class ImageFilterApp:
 
     def apply_effect(self, effect_type):
         """Применение спецэффекта."""
-        if self.processor.current_image is None:
+        if self.base_image is None:
             messagebox.showwarning("Внимание", "Сначала загрузите изображение")
             return
 
+        # Применяем эффект к base_image для консистентности
         if effect_type == "sphere":
-            result = self.processor.apply_sphere_effect(self.processor.current_image)
+            result = self.processor.apply_sphere_effect(self.base_image)
         else:
-            result = self.processor.current_image
+            result = self.base_image
 
         self.processor.current_image = result
         self.display_images(self.noisy_image, result)

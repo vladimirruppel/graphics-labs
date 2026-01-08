@@ -191,23 +191,28 @@ class ImageProcessor:
     def apply_convolution(image, kernel):
         """
         Применяет операцию свертки к изображению.
-        Использует scipy.signal.convolve2d для оптимизации.
+        Использует scipy.ndimage.convolve для оптимизации.
+        Работает с float32 внутри для сохранения точности.
 
         Args:
             image: исходное изображение (3D array для RGB)
             kernel: ядро свертки
 
         Returns:
-            Обработанное изображение
+            Обработанное изображение (uint8)
         """
+        # Конвертируем в float32 для обработки (один раз в начале)
+        image_float = image.astype(np.float32)
+
         if len(image.shape) == 3:  # RGB изображение
-            result = np.zeros_like(image, dtype=np.float32)
+            result = np.zeros_like(image_float)
             for i in range(image.shape[2]):  # Для каждого канала
-                result[:, :, i] = convolve(image[:, :, i].astype(np.float32), kernel, mode='reflect')
-            return np.clip(result, 0, 255).astype(np.uint8)
+                result[:, :, i] = convolve(image_float[:, :, i], kernel, mode='reflect')
         else:  # Grayscale изображение
-            result = convolve(image.astype(np.float32), kernel, mode='reflect')
-            return np.clip(result, 0, 255).astype(np.uint8)
+            result = convolve(image_float, kernel, mode='reflect')
+
+        # Клиппируем в диапазон [0, 255] и конвертируем в uint8 один раз в конце
+        return np.clip(result, 0, 255).astype(np.uint8)
 
     # ==================== ФИЛЬТРЫ ШУМОПОДАВЛЕНИЯ ====================
 
@@ -295,6 +300,8 @@ class ImageProcessor:
     def apply_sharpening(self, image, strength=1.0, method="standard"):
         """
         Применяет фильтр повышения резкости.
+        Работает с float32 внутри для минимизации потерь при повторном применении.
+
         Args:
             image: исходное изображение
             strength: сила эффекта (множитель)
@@ -303,26 +310,28 @@ class ImageProcessor:
                 - > 1.0 = усиленная резкость
             method: метод повышения резкости
         Returns:
-            Изображение с повышенной резкостью
+            Изображение с повышенной резкостью (uint8)
         """
-        # Применяем НОРМАЛИЗОВАННОЕ ядро (сумма коэффициентов = 1)
         kernel = self.generate_sharpening_kernel(method)
+
+        # Конвертируем в float32 один раз в начале
+        image_float = image.astype(np.float32)
 
         # Применяем свертку к каждому каналу отдельно
         if len(image.shape) == 3:  # RGB изображение
-            sharpened = np.zeros_like(image, dtype=np.float32)
+            sharpened = np.zeros_like(image_float)
             for i in range(image.shape[2]):  # Для каждого канала
-                sharpened[:, :, i] = convolve(image[:, :, i].astype(np.float32), kernel, mode='reflect')
+                sharpened[:, :, i] = convolve(image_float[:, :, i], kernel, mode='reflect')
         else:  # Grayscale изображение
-            sharpened = convolve(image.astype(np.float32), kernel, mode='reflect')
+            sharpened = convolve(image_float, kernel, mode='reflect')
 
-        # Регулируем силу эффекта путем интерполяции между исходным и обработанным
+        # Интерполируем между исходным и обработанным изображением
         # strength = 0.0 → исходное изображение
         # strength = 1.0 → результат свертки (стандартная резкость)
         # strength > 1.0 → усиленная резкость (экстраполяция)
-        image_float = image.astype(np.float32)
         result = image_float * (1.0 - strength) + sharpened * strength
 
+        # Клиппируем только один раз перед возвращением
         return np.clip(result, 0, 255).astype(np.uint8)
 
     def apply_standard_sharpening(self, image, strength=1.0):
